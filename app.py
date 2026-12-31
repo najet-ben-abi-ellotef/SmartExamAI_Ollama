@@ -95,6 +95,8 @@ HISTORY_COLUMNS = [
     "reference",
     "student_answer",
     "score",
+    "max_score",
+    "grading_mode",
     "justification",
     "source_batch",
     "source_row"
@@ -113,10 +115,13 @@ def load_history():
                 history[column] = pd.NA
 
         history["score"] = pd.to_numeric(
-            history["score"],
-            errors="coerce"
+            history["score"], errors="coerce"
         )
-
+        # Existing history rows were graded on the original 0-2 scale.
+        history["grading_mode"] = history["grading_mode"].fillna("classic")
+        history["max_score"] = pd.to_numeric(
+            history["max_score"], errors="coerce"
+        ).fillna(2).astype(int)
         return history
 
     return pd.DataFrame(columns=HISTORY_COLUMNS)
@@ -137,6 +142,10 @@ def save_result(question, reference, answer, result):
         "student_answer": answer,
 
         "score": result["score"],
+
+        "max_score": result.get("max_score", 2),
+
+        "grading_mode": result.get("grading_mode", "classic"),
 
         "justification": result["justification"],
 
@@ -259,6 +268,10 @@ def synchronize_batch_history(results, batch_id):
 
             "score": row["score"],
 
+            "max_score": row.get("max_score", 2),
+
+            "grading_mode": row.get("grading_mode", "classic"),
+
             "justification": row["justification"],
 
             "source_batch": batch_id,
@@ -325,7 +338,7 @@ if page == "Accueil":
     col1, col2, col3 = st.columns(3)
 
     col1.metric("AI Model", "Gemma 3:4b")
-    col2.metric("Scoring Scale", "0 - 2")
+    col2.metric("Scoring Scales", "0 - 2 / 0 - 20")
     col3.metric("Engine", "Ollama")
 
     st.markdown("---")
@@ -337,7 +350,7 @@ if page == "Accueil":
     - Correction automatique en masse par CSV.
     - Reprise des corrections interrompues.
     - Analyse sémantique avec Gemma.
-    - Attribution d'une note entre 0 et 2.
+    - Deux barèmes : notation classique sur 2 et notation d'examen sur 20.
     - Justification des notes.
     - Dashboard analytique.
     - Historique et exportation des résultats.
@@ -351,145 +364,50 @@ if page == "Accueil":
 elif page == "Dashboard":
 
     st.title("📊 Dashboard analytique")
-
     history = load_history()
-
     df = history.dropna(subset=["score"]).copy()
+    df["score"] = pd.to_numeric(df["score"], errors="coerce")
+    df = df.dropna(subset=["score"])
+    df["grading_mode"] = df["grading_mode"].fillna("classic")
 
-    df["score"] = pd.to_numeric(
-        df["score"],
-        errors="coerce"
+    selected_mode = st.radio(
+        "Barème à analyser",
+        ["classic", "exam"],
+        format_func=lambda x: "Classique (0–2)" if x == "classic" else "Examen (0–20)",
+        horizontal=True,
+        key="dashboard_mode"
     )
-
-    df = df[df["score"].isin([0, 1, 2])]
+    max_score = 2 if selected_mode == "classic" else 20
+    df = df[df["grading_mode"] == selected_mode]
+    df = df[df["score"].between(0, max_score)]
 
     if df.empty:
-
-        st.info(
-            "Aucune évaluation disponible. "
-            "Commencez par corriger des réponses."
-        )
-
+        st.info("Aucune évaluation disponible pour ce barème.")
     else:
-
         total = len(df)
-
         average = df["score"].mean()
-
-        full_scores = int((df["score"] == 2).sum())
-
-        partial_scores = int((df["score"] == 1).sum())
-
-        zero_scores = int((df["score"] == 0).sum())
-
-        success_rate = full_scores / total * 100
-
-        st.write(
-            "Vue globale des performances des étudiants."
-        )
-
-        col1, col2, col3, col4 = st.columns(4)
-
+        median = df["score"].median()
+        col1, col2, col3 = st.columns(3)
         col1.metric("Total évaluations", total)
-
-        col2.metric("Note moyenne", f"{average:.2f}/2")
-
-        col3.metric("Réponses complètes", full_scores)
-
-        col4.metric(
-            "Taux de réponses complètes",
-            f"{success_rate:.1f}%"
-        )
-
+        col2.metric("Note moyenne", f"{average:.2f}/{max_score}")
+        col3.metric("Note médiane", f"{median:.2f}/{max_score}")
         st.divider()
-
         st.subheader("Distribution des notes")
-
-        distribution = (
-            df["score"]
-            .value_counts()
-            .reindex([0, 1, 2], fill_value=0)
-        )
-
-        distribution_df = pd.DataFrame({
-            "Note": ["0/2", "1/2", "2/2"],
-            "Nombre de réponses": distribution.values
-        })
-
-        col1, col2 = st.columns([1.4, 1])
-
-        with col1:
-
-            st.bar_chart(
-                distribution_df.set_index("Note")
-            )
-
-        with col2:
-
-            st.markdown("### Détail des notes")
-
-            st.write(f"🔴 Note 0 : {zero_scores}")
-
-            st.write(f"🟡 Note 1 : {partial_scores}")
-
-            st.write(f"🟢 Note 2 : {full_scores}")
-
-            st.write(f"**Total : {total} évaluations**")
-
+        distribution = df["score"].round().astype(int).value_counts().reindex(range(max_score + 1), fill_value=0)
+        distribution_df = pd.DataFrame({"Note": [f"{i}/{max_score}" for i in range(max_score + 1)], "Nombre de réponses": distribution.values})
+        st.bar_chart(distribution_df.set_index("Note"))
         st.divider()
-
-        st.subheader("Répartition en pourcentage")
-
-        percentages = pd.DataFrame({
-
-            "Pourcentage": [
-                zero_scores / total * 100,
-                partial_scores / total * 100,
-                full_scores / total * 100
-            ]
-
-        }, index=["Note 0", "Note 1", "Note 2"])
-
-        st.bar_chart(percentages)
-
-        st.divider()
-
         st.subheader("Analyse par question")
-
-        question_stats = (
-            df.groupby("question", dropna=False)
-            .agg(
-                Nombre_reponses=("score", "count"),
-                Note_moyenne=("score", "mean"),
-                Notes_2=("score", lambda x: (x == 2).sum())
-            )
-            .reset_index()
-        )
-
-        question_stats["Note_moyenne"] = (
-            question_stats["Note_moyenne"].round(2)
-        )
-
-        st.dataframe(
-            question_stats,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        st.divider()
-
-        st.subheader("Exporter les statistiques")
-
-        stats_csv = question_stats.to_csv(
-            index=False
-        ).encode("utf-8-sig")
-
-        st.download_button(
-            "📥 Télécharger les statistiques CSV",
-            data=stats_csv,
-            file_name="smart_exam_statistics.csv",
-            mime="text/csv"
-        )
+        question_stats = df.groupby("question", dropna=False).agg(
+            Nombre_reponses=("score", "count"),
+            Note_moyenne=("score", "mean"),
+            Note_maximale=("score", "max")
+        ).reset_index()
+        question_stats["Note_moyenne"] = question_stats["Note_moyenne"].round(2)
+        question_stats["Note_maximale"] = question_stats["Note_maximale"].round(2)
+        st.dataframe(question_stats, use_container_width=True, hide_index=True)
+        stats_csv = question_stats.to_csv(index=False).encode("utf-8-sig")
+        st.download_button("📥 Télécharger les statistiques CSV", data=stats_csv, file_name=f"smart_exam_statistics_{selected_mode}.csv", mime="text/csv")
 
 
 # ============================================================
@@ -503,6 +421,13 @@ elif page == "Évaluation":
     st.write(
         "Saisissez la question, la réponse de référence "
         "et la réponse de l'étudiant."
+    )
+
+    grading_mode = st.radio(
+        "Barème de notation",
+        ["classic", "exam"],
+        format_func=lambda x: "Classique (0–2)" if x == "classic" else "Examen (0–20)",
+        horizontal=True
     )
 
     with st.form("grading_form"):
@@ -549,9 +474,12 @@ elif page == "Évaluation":
                     result = engine.grade(
                         question,
                         reference,
-                        student_answer
+                        student_answer,
+                        mode=grading_mode
                     )
 
+                    result["grading_mode"] = grading_mode
+                    result["max_score"] = 2 if grading_mode == "classic" else 20
                     save_result(
                         question,
                         reference,
@@ -560,6 +488,7 @@ elif page == "Évaluation":
                     )
 
                     st.session_state["last_result"] = result
+                    st.session_state["last_result_mode"] = grading_mode
 
                 except Exception as e:
 
@@ -571,6 +500,7 @@ elif page == "Évaluation":
 
         result = st.session_state["last_result"]
 
+        display_max = result.get("max_score", 2)
         st.divider()
 
         st.subheader("📊 Résultat de l'évaluation")
@@ -584,7 +514,7 @@ elif page == "Évaluation":
                 <div class="score-box">
                     <div>Note attribuée</div>
                     <div class="score-number">
-                        {result["score"]} / 2
+                        {result["score"]} / {display_max}
                     </div>
                 </div>
                 """,
@@ -593,14 +523,12 @@ elif page == "Évaluation":
 
         with col2:
 
-            if result["score"] == 2:
-                st.success("Réponse correcte et complète.")
-
-            elif result["score"] == 1:
-                st.warning("Réponse partiellement correcte.")
-
-            else:
+            if result["score"] == display_max:
+                st.success("Réponse complète : note maximale.")
+            elif result["score"] == 0:
                 st.error("Réponse incorrecte ou insuffisante.")
+            else:
+                st.warning("Réponse partiellement correcte.")
 
         st.markdown("### Justification")
 
@@ -659,6 +587,13 @@ elif page == "Correction en masse":
     # UPLOAD
     # --------------------------------------------------------
 
+    grading_mode = st.radio(
+        "Barème de notation pour ce fichier",
+        ["classic", "exam"],
+        format_func=lambda x: "Classique (0–2)" if x == "classic" else "Examen (0–20)",
+        horizontal=True
+    )
+
     st.subheader("2. Importer les réponses")
 
     uploaded_file = st.file_uploader(
@@ -674,9 +609,11 @@ elif page == "Correction en masse":
             file_bytes = uploaded_file.getvalue()
 
             # Identify the exact content of the uploaded file
-            batch_id = hashlib.sha256(
-                file_bytes
-            ).hexdigest()[:16]
+            # Preserve the old checkpoint ID for classic mode so existing
+            # 0-2 batch corrections can still be resumed. Exam mode gets a
+            # separate namespace and can never reuse a classic checkpoint.
+            batch_payload = file_bytes if grading_mode == "classic" else b"exam:" + file_bytes
+            batch_id = hashlib.sha256(batch_payload).hexdigest()[:16]
 
             batch_file = get_batch_file(batch_id)
 
@@ -810,12 +747,14 @@ elif page == "Correction en masse":
                             result = engine.grade(
                                 question,
                                 reference,
-                                answer
+                                answer,
+                                mode=grading_mode
                             )
 
                             score = int(result["score"])
+                            max_score = 2 if grading_mode == "classic" else 20
 
-                            if score not in [0, 1, 2]:
+                            if score < 0 or score > max_score:
 
                                 raise ValueError(
                                     f"Score invalide : {score}"
@@ -834,6 +773,10 @@ elif page == "Correction en masse":
                                 "student_answer": answer,
 
                                 "score": score,
+
+                                "max_score": max_score,
+
+                                "grading_mode": grading_mode,
 
                                 "justification": str(
                                     result["justification"]
@@ -858,6 +801,10 @@ elif page == "Correction en masse":
                                 "student_answer": answer,
 
                                 "score": None,
+
+                                "max_score": 2 if grading_mode == "classic" else 20,
+
+                                "grading_mode": grading_mode,
 
                                 "justification": str(e),
 
@@ -975,7 +922,7 @@ elif page == "Correction en masse":
 
                         st.metric(
                             "Note moyenne",
-                            f"{average:.2f}/2"
+                            f"{average:.2f}/{2 if grading_mode == 'classic' else 20}"
                         )
 
                     st.dataframe(
@@ -1012,69 +959,38 @@ elif page == "Correction en masse":
 elif page == "Historique":
 
     st.title("📚 Historique des évaluations")
-
     history = load_history()
-
-    valid_history = history.dropna(
-        subset=["score"]
-    ).copy()
+    valid_history = history.dropna(subset=["score"]).copy()
+    valid_history["score"] = pd.to_numeric(valid_history["score"], errors="coerce")
+    valid_history = valid_history.dropna(subset=["score"])
+    valid_history["grading_mode"] = valid_history["grading_mode"].fillna("classic")
 
     if valid_history.empty:
-
         st.info("Aucune évaluation enregistrée.")
-
     else:
-
-        valid_history["score"] = pd.to_numeric(
-            valid_history["score"],
-            errors="coerce"
+        selected_mode = st.radio(
+            "Afficher le barème",
+            ["classic", "exam"],
+            format_func=lambda x: "Classique (0–2)" if x == "classic" else "Examen (0–20)",
+            horizontal=True,
+            key="history_mode"
         )
-
-        valid_history = valid_history.dropna(
-            subset=["score"]
-        )
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric(
-            "Total évaluations",
-            len(valid_history)
-        )
-
-        col2.metric(
-            "Note moyenne",
-            f"{valid_history['score'].mean():.2f}/2"
-        )
-
-        col3.metric(
-            "Réponses notées 2",
-            int((valid_history["score"] == 2).sum())
-        )
-
-        st.divider()
-
-        display_columns = [
-            "date",
-            "question",
-            "reference",
-            "student_answer",
-            "score",
-            "justification"
-        ]
-
-        st.dataframe(
-            valid_history[display_columns],
-            use_container_width=True,
-            hide_index=True
-        )
-
-        csv_data = valid_history[display_columns].to_csv(
-            index=False
-        ).encode("utf-8-sig")
-
-        st.download_button(
-            "📥 Télécharger les résultats CSV",
-            data=csv_data,
-            file_name="smart_exam_results.csv",
-            mime="text/csv"
-        )
+        max_score = 2 if selected_mode == "classic" else 20
+        filtered = valid_history[valid_history["grading_mode"] == selected_mode].copy()
+        if filtered.empty:
+            st.info("Aucune évaluation enregistrée pour ce barème.")
+        else:
+            col1, col2, col3 = st.columns(3)
+            col1.metric("Total évaluations", len(filtered))
+            col2.metric("Note moyenne", f"{filtered['score'].mean():.2f}/{max_score}")
+            col3.metric("Note maximale obtenue", f"{filtered['score'].max():.2f}/{max_score}")
+            st.divider()
+            display_columns = ["date", "question", "reference", "student_answer", "score", "max_score", "justification"]
+            st.dataframe(filtered[display_columns], use_container_width=True, hide_index=True)
+            csv_data = filtered[display_columns].to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                "📥 Télécharger les résultats CSV",
+                data=csv_data,
+                file_name=f"smart_exam_results_{selected_mode}.csv",
+                mime="text/csv"
+            )
