@@ -1,0 +1,11 @@
+﻿student_id,question,ref_answer,student_answer
+S001,What is an SVM?,An SVM finds a hyperplane that maximizes the margin between classes.,An SVM separates classes using a hyperplane and maximizes the margin.
+S002,What is an SVM?,An SVM finds a hyperplane that maximizes the margin between classes.,An SVM separates data using a hyperplane.
+S003,What is an SVM?,An SVM finds a hyperplane that maximizes the margin between classes.,I don't know.
+S004,What is TF-IDF?,TF-IDF measures the importance of a term in a document relative to a collection of documents.,TF-IDF evaluates the importance of words in documents using term frequency and inverse document frequency.
+S005,What is TF-IDF?,TF-IDF measures the importance of a term in a document relative to a collection of documents.,It counts how many words are in a sentence.
+S006,What is TF-IDF?,TF-IDF measures the importance of a term in a document relative to a collection of documents.,
+S007,What is a neural network?,A neural network is a computational model made of interconnected neurons organized in layers.,A neural network contains interconnected artificial neurons arranged in layers.
+S008,What is a neural network?,A neural network is a computational model made of interconnected neurons organized in layers.,A database stores information.
+S009,What is a neural network?,A neural network is a computational model made of interconnected neurons organized in layers.,It is a machine learning model with connected neurons but I do not know its structure.
+S010,What is supervised learning?,Supervised learning trains a model using labeled examples to predict outputs for new inputs.,Supervised learning uses labeled training data to learn a mapping and predict new examples.

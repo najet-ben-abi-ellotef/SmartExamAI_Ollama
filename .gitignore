@@ -1,0 +1,33 @@
+﻿# Environnement Python
+.venv/
+venv/
+env/
+
+# Cache Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+
+# Cache Streamlit
+.streamlit/secrets.toml
+.streamlit/cache/
+
+# Fichiers temporaires
+*.log
+.DS_Store
+Thumbs.db
+
+# Sauvegardes temporaires
+backup_before_path_correction/
+
+
+# Résultats générés pendant l'utilisation de l'application
+/results/grading_history.csv
+/results/batch_*.csv
+/results/batch_results.csv
+
